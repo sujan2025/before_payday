@@ -1,0 +1,5 @@
+model,MAE
+Ridge Regression,5.45609598234574
+Customer median,5.503988035892323
+Random Forest,6.306745835296144
+Global median,7.051844466600199

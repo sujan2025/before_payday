@@ -1,0 +1,5 @@
+expense_id,category,due_date,amount
+EXP001,Rent,2026-12-25,4000
+EXP002,Payroll,2026-12-30,8000
+EXP003,Supplier,2027-01-07,5000
+EXP004,Utilities,2027-01-12,600
