@@ -26,13 +26,13 @@ def build_forecast(
         & (invoices["issue_date"] <= start)
     ].copy()
 
+    invoices = invoices[
+        invoices["due_date"] >= start
+    ].copy()
+
     invoices["payment_date"] = (
         invoices["due_date"]
         + pd.Timedelta(days=payment_delay)
-    )
-
-    invoices["payment_date"] = (
-        invoices["payment_date"].clip(lower=start)
     )
 
     expenses["payment_date"] = (

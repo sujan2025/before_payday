@@ -4,6 +4,7 @@ import pandas as pd
 from src.upload import validate_expenses
 from src.dynamic_predict import predict_dynamic
 from src.simulation import get_residuals
+from src.payment_uncertainty import conditional_payment_days
 
 
 def simulate_dynamic(
@@ -32,14 +33,15 @@ def simulate_dynamic(
 
     start = pd.Timestamp(start_date).normalize()
 
+    residuals = get_residuals()
+
     predictions = predict_dynamic(
         invoices,
-        start_date=start
+        start_date=start,
+        residuals=residuals
     )
 
     expenses = validate_expenses(expenses)
-
-    residuals = get_residuals()
 
     dates = pd.date_range(
         start=start,
@@ -63,27 +65,26 @@ def simulate_dynamic(
 
     for invoice in predictions.itertuples():
 
-        expected_day = (
-            invoice.predicted_payment_date - start
-        ).days
+        if invoice.manual_review:
+            continue
 
-        errors = rng.choice(
-            residuals,
+        candidates = conditional_payment_days(
+            due_date=invoice.due_date,
+            start_date=start,
+            model_delay=invoice.model_delay,
+            residuals=residuals
+        )
+
+        if len(candidates) == 0:
+            continue
+
+        payment_days = rng.choice(
+            candidates,
             size=simulations,
             replace=True
         )
 
-        earliest_day = (
-            1 if invoice.due_date < start else 0
-        )
-
-        payment_days = np.maximum(
-            earliest_day,
-            np.rint(expected_day + errors).astype(int)
-        )
-
         valid = payment_days <= days
-
         rows = np.arange(simulations)[valid]
 
         flows[
@@ -114,6 +115,12 @@ def simulate_dynamic(
 
     summary = {
         "simulations": simulations,
+        "manual_review_count": int(predictions["manual_review"].sum()),
+        "manual_review_amount": float(
+            predictions.loc[
+                predictions["manual_review"], "amount"
+            ].sum()
+        ),
         "shortage_probability": shortages.any(axis=1).mean(),
         "expected_closing_balance": balances[:, -1].mean(),
         "expected_funding_gap": funding_gaps.mean(),

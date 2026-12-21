@@ -1,0 +1,4 @@
+invoice_id,customer,issue_date,due_date,amount,status
+TEST001,Retail Client,2026-12-01,2026-12-28,15000,unpaid
+TEST002,Wholesale Client,2026-12-05,2027-01-05,12000,unpaid
+TEST003,Online Client,2026-12-10,2027-01-12,8000,unpaid

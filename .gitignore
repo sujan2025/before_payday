@@ -6,3 +6,9 @@ __pycache__/
 .DS_Store
 .streamlit/secrets.toml
 *.duckdb.wal
+
+# Local development backups
+backups/
+
+# Environment-specific agent skills
+.agents/

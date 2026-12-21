@@ -5,17 +5,18 @@ import numpy as np
 import pandas as pd
 
 from src.upload import validate_invoices
+from src.simulation import get_residuals
+from src.payment_uncertainty import conditional_payment_days
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def predict_dynamic(
     invoices,
-    start_date="2026-12-20"
+    start_date="2026-12-20",
+    residuals=None
 ):
-
     invoices = validate_invoices(invoices)
-
     start = pd.Timestamp(start_date).normalize()
 
     result = invoices[
@@ -31,9 +32,7 @@ def predict_dynamic(
         "preprocessor"
     ].named_transformers_["customer"]
 
-    known_customers = set(
-        encoder.categories_[0]
-    )
+    known_customers = set(encoder.categories_[0])
 
     result["customer_known"] = (
         result["customer"].isin(known_customers)
@@ -47,17 +46,20 @@ def predict_dynamic(
         start - result["due_date"]
     ).dt.days.clip(lower=0)
 
+    result["model_delay"] = np.nan
+    result["predicted_delay"] = pd.Series(
+        pd.NA, index=result.index, dtype="Int64"
+    )
+    result["predicted_payment_date"] = pd.NaT
+    result["prediction_basis"] = ""
+    result["manual_review"] = False
+    result["feasible_observations"] = 0
+
     if result.empty:
-
-        result["predicted_delay"] = pd.Series(dtype=int)
-
-        result["predicted_payment_date"] = pd.Series(
-            dtype="datetime64[ns]"
-        )
-
-        result["prediction_basis"] = pd.Series(dtype=str)
-
         return result
+
+    if residuals is None:
+        residuals = get_residuals()
 
     features = [
         "customer",
@@ -65,51 +67,53 @@ def predict_dynamic(
         "payment_terms"
     ]
 
-    delays = model.predict(result[features])
-
-    result["predicted_delay"] = np.rint(
-        delays
-    ).astype(int)
-
-    result["predicted_delay"] = np.maximum(
-        result["predicted_delay"],
-        -result["payment_terms"]
+    result["model_delay"] = model.predict(
+        result[features]
     )
 
-    result["predicted_payment_date"] = (
-        result["due_date"]
-        + pd.to_timedelta(
-            result["predicted_delay"],
-            unit="D"
+    for idx, invoice in result.iterrows():
+
+        candidates = conditional_payment_days(
+            due_date=invoice["due_date"],
+            start_date=start,
+            model_delay=invoice["model_delay"],
+            residuals=residuals
         )
-    )
 
-    result["prediction_basis"] = np.where(
-        result["customer_known"],
-        "Synthetic customer history",
-        "General model estimate"
-    )
+        result.at[idx, "feasible_observations"] = len(
+            candidates
+        )
 
-    overdue = result["due_date"] < start
+        if len(candidates) == 0:
+            result.at[idx, "manual_review"] = True
+            result.at[idx, "prediction_basis"] = (
+                "Manual review - insufficient evidence"
+            )
+            continue
 
-    earliest = start + pd.Timedelta(days=1)
+        median_day = int(np.rint(np.median(candidates)))
 
-    result.loc[
-        overdue,
-        "predicted_payment_date"
-    ] = result.loc[
-        overdue,
-        "predicted_payment_date"
-    ].clip(lower=earliest)
+        payment_date = start + pd.Timedelta(
+            days=median_day
+        )
 
-    result["predicted_payment_date"] = (
-        result["predicted_payment_date"].clip(lower=start)
-    )
+        result.at[idx, "predicted_payment_date"] = (
+            payment_date
+        )
 
-    result["predicted_delay"] = (
-        result["predicted_payment_date"]
-        - result["due_date"]
-    ).dt.days
+        result.at[idx, "predicted_delay"] = (
+            payment_date - invoice["due_date"]
+        ).days
+
+        basis = (
+            "Synthetic customer history"
+            if invoice["customer_known"]
+            else "General model estimate"
+        )
+
+        result.at[idx, "prediction_basis"] = (
+            basis + " - conditional"
+        )
 
     return result
 
@@ -122,21 +126,5 @@ if __name__ == "__main__":
 
     predictions = predict_dynamic(invoices)
 
-    columns = [
-        "invoice_id",
-        "customer",
-        "customer_known",
-        "overdue_days",
-        "predicted_delay",
-        "predicted_payment_date",
-        "prediction_basis"
-    ]
-
-    print("DYNAMIC PAYMENT PREDICTIONS")
-    print("-" * 70)
-
-    print(
-        predictions[columns].to_string(index=False)
-    )
-
-    print("Dynamic inference completed successfully.")
+    print("CONDITIONAL PAYMENT PREDICTIONS")
+    print(predictions.to_string(index=False))

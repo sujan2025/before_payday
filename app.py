@@ -133,6 +133,43 @@ except (ValueError, OverflowError) as error:
     st.stop()
 
 
+st.subheader("Receivables Health")
+
+overdue = predictions[
+    predictions["overdue_days"] > 0
+]
+
+r1, r2, r3 = st.columns(3)
+
+r1.metric(
+    "Overdue receivables",
+    "$" + format(overdue["amount"].sum(), ",.2f")
+)
+
+r2.metric(
+    "Invoices requiring review",
+    summary["manual_review_count"]
+)
+
+r3.metric(
+    "Receivables excluded from simulation",
+    "$" + format(summary["manual_review_amount"], ",.2f")
+)
+
+if summary["manual_review_count"] > 0:
+    st.warning(
+        "Some invoices have insufficient payment evidence. "
+        "Their amounts are excluded from simulated cash inflows "
+        "until manually reviewed."
+    )
+
+st.caption(
+    "Scheduled and stress forecasts exclude overdue invoices. "
+    "The probabilistic forecast includes overdue invoices only "
+    "when sufficient feasible payment observations exist. "
+    "Overdue expenses are treated as immediately payable."
+)
+
 overview, stress_tab, prediction_tab, risk_tab = st.tabs([
     "Overview",
     "Stress Testing",
@@ -320,7 +357,10 @@ with prediction_tab:
         "due_date",
         "predicted_delay",
         "predicted_payment_date",
-        "prediction_basis"
+        "prediction_basis",
+        "overdue_days",
+        "feasible_observations",
+        "manual_review"
     ]
 
     st.dataframe(
